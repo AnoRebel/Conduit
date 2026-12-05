@@ -68,7 +68,7 @@
     "vitest": "catalog:"
   },
   "optionalDependencies": {
-    "ws": "^8.22.2"
+    "ws": "^8.23.1"
   },
   "peerDependencies": {
     "@conduit/server": "workspace:*"
@@ -91,5 +91,5 @@
   "publishConfig": {
     "access": "public"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.4.5"
 }

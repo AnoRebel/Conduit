@@ -83,6 +83,11 @@ export default defineNuxtConfig({
 		defaultLocale: "en",
 	},
 
+	// @nuxtjs/seo 6.1 serves plain XML sitemaps by default; keep the stylesheet.
+	sitemap: {
+		xsl: true,
+	},
+
 	// Robots configuration
 	robots: {
 		allow: "/",

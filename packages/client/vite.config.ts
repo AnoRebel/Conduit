@@ -9,9 +9,9 @@ export default defineConfig({
 		target: ["chrome83", "edge83", "firefox80", "safari15"],
 		lib: {
 			entry: {
-				conduit: resolve(__dirname, "src/index.ts"),
-				"peerjs-compat": resolve(__dirname, "src/peerjs-compat.ts"),
-				msgpack: resolve(__dirname, "src/msgpack.ts"),
+				conduit: resolve(import.meta.dirname, "src/index.ts"),
+				"peerjs-compat": resolve(import.meta.dirname, "src/peerjs-compat.ts"),
+				msgpack: resolve(import.meta.dirname, "src/msgpack.ts"),
 			},
 			formats: ["es", "cjs"],
 		},

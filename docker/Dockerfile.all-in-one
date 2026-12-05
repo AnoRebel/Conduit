@@ -5,7 +5,7 @@
 # at /ui (configurable via ADMIN_UI_PATH). No separate UI deployment needed.
 
 # Bun, plus a Node binary for the Nuxt build only. nuxt-og-image 7 (via
-# @nuxtjs/seo 6) calls node:module's findPackageJSON, which Bun 1.4.4 does not
+# @nuxtjs/seo 6) calls node:module's findPackageJSON, which Bun 1.4.5 does not
 # implement; with node on PATH, the `nuxt` bin's `#!/usr/bin/env node` shebang
 # runs it under Node, exactly as it does on a developer machine and in CI. Drop
 # the COPY once Bun ships findPackageJSON. Same Debian (trixie) as the Bun image.
@@ -16,9 +16,9 @@
 # the target. Building it under QEMU for arm64 made `nuxt generate` stall in
 # "Bundling app" for over 35 minutes on the 3.2.1 release.
 ARG BUILDPLATFORM
-FROM --platform=$BUILDPLATFORM node:26.13.0-trixie-slim AS node
+FROM --platform=$BUILDPLATFORM node:26.14.0-trixie-slim AS node
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-slim AS builder
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-slim AS builder
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
@@ -57,7 +57,7 @@ WORKDIR /app/packages/admin-ui
 RUN bun run generate
 
 # Production stage — debian slim for glibc compatibility
-FROM oven/bun:1.4.4-slim AS production
+FROM oven/bun:1.4.5-slim AS production
 
 WORKDIR /app
 

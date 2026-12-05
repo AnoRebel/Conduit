@@ -532,7 +532,7 @@ Docker images use [`oven/bun`](https://hub.docker.com/r/oven/bun) for both the b
 
 ```dockerfile
 # Builder stage
-FROM oven/bun:1.4.4-slim AS builder
+FROM oven/bun:1.4.5-slim AS builder
 WORKDIR /app
 COPY package.json bun.lock* ./
 RUN bun install --ignore-scripts
@@ -540,7 +540,7 @@ COPY . .
 RUN bun run build
 
 # Production stage
-FROM oven/bun:1.4.4-slim AS production
+FROM oven/bun:1.4.5-slim AS production
 WORKDIR /app
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/bin ./bin

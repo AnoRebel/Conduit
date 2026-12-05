@@ -835,8 +835,8 @@ docker compose --profile admin up -d
 
 Docker images use [`oven/bun`](https://hub.docker.com/r/oven/bun) for both stages:
 
-- **Builder stage**: `oven/bun:1.4.4-slim`
-- **Production stage**: `oven/bun:1.4.4-slim`
+- **Builder stage**: `oven/bun:1.4.5-slim`
+- **Production stage**: `oven/bun:1.4.5-slim`
 
 Nothing in the build needs a Node runtime, so there is no separate Node-bearing
 builder image. Versions are pinned exactly rather than floating, so a Bun release
