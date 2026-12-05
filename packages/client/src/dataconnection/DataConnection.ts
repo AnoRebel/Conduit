@@ -263,8 +263,9 @@ export class DataConnection
 			} else if (this.serialization === SerializationType.Binary) {
 				const binaryPack = await import("peerjs-js-binarypack");
 				const packed = await binaryPack.pack(data as import("peerjs-js-binarypack").Packable);
-				// Handle SharedArrayBuffer by converting to ArrayBuffer
-				if (packed instanceof SharedArrayBuffer) {
+				// Copy a SharedArrayBuffer into an ArrayBuffer. The name exists only on cross-origin
+				// isolated pages; elsewhere a bare `instanceof` throws a ReferenceError.
+				if (typeof SharedArrayBuffer !== "undefined" && packed instanceof SharedArrayBuffer) {
 					const temp = new Uint8Array(packed);
 					const buffer = new ArrayBuffer(temp.length);
 					new Uint8Array(buffer).set(temp);

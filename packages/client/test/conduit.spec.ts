@@ -6,7 +6,15 @@ import {
 	TransportType,
 } from "@conduit/shared";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { Conduit, ConduitError, LogLevel, logger, supports, util } from "../src/index.js";
+import {
+	Conduit,
+	ConduitError,
+	type DataConnection,
+	LogLevel,
+	logger,
+	supports,
+	util,
+} from "../src/index.js";
 
 // Store original globals for restoration after tests
 const originalWebSocket = globalThis.WebSocket;
@@ -263,6 +271,34 @@ describe("Conduit", () => {
 
 			expect(conduit.connections.size).toBe(1);
 			expect(conduit.connections.has("other-peer")).toBe(true);
+		});
+	});
+
+	describe("binary send", () => {
+		it("works where SharedArrayBuffer is not defined (no cross-origin isolation)", async () => {
+			const original = globalThis.SharedArrayBuffer;
+			// @ts-expect-error -- a page without cross-origin isolation has no SharedArrayBuffer
+			// biome-ignore lint/performance/noDelete: the name must be absent (a ReferenceError), not undefined
+			delete globalThis.SharedArrayBuffer;
+			onTestFinished(() => {
+				globalThis.SharedArrayBuffer = original;
+			});
+
+			const conduit = new Conduit("test-conduit", { transport: TransportType.WebRTC });
+			const connection = conduit.connect("other-peer", {
+				serialization: SerializationType.Binary,
+			}) as unknown as DataConnection;
+			// the caller creates its channel once initialized
+			await vi.waitFor(() => expect(connection.dataChannel).not.toBeNull());
+			const channel = connection.dataChannel as unknown as { onopen: () => void; send: () => void };
+			channel.onopen();
+			const errors: unknown[] = [];
+			connection.on("error", e => errors.push(e));
+
+			await connection.send({ hello: "world" });
+
+			expect(errors).toEqual([]);
+			expect(channel.send).toHaveBeenCalledWith(expect.any(ArrayBuffer));
 		});
 	});
 
