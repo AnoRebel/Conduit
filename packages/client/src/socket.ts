@@ -31,7 +31,7 @@ export class Socket extends EventEmitter<SocketEvents> {
 	/** The peer ID associated with this socket session. */
 	private _id: string | null = null;
 	/** Messages queued while the socket is not yet open. */
-	private _messagesQueue: Array<{ type: MessageType; payload?: unknown }> = [];
+	private _messagesQueue: Array<{ type: MessageType; dst?: string; payload?: unknown }> = [];
 	/** Number of reconnection attempts so far. */
 	private _reconnectAttempts = 0;
 	/** Maximum reconnection attempts before giving up. */
@@ -147,7 +147,7 @@ export class Socket extends EventEmitter<SocketEvents> {
 	}
 
 	/** Send a signaling message, or queue it if the socket is not yet open. */
-	send(data: { type: MessageType; payload?: unknown }): void {
+	send(data: { type: MessageType; dst?: string; payload?: unknown }): void {
 		if (this._disconnected) {
 			return;
 		}

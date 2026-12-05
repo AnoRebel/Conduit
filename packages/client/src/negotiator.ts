@@ -93,11 +93,11 @@ export class Negotiator {
 				logger.log("Received ICE candidate:", event.candidate);
 				this._conduit.socket.send({
 					type: MessageType.CANDIDATE,
+					dst: this._connection.remote,
 					payload: {
 						candidate: event.candidate,
 						type: this._connection.type,
 						connectionId: this._connection.connectionId,
-						dst: this._connection.remote,
 					},
 				});
 			}
@@ -141,6 +141,7 @@ export class Negotiator {
 					logger.log("Sending offer");
 					this._conduit.socket.send({
 						type: MessageType.OFFER,
+						dst: this._connection.remote,
 						payload: {
 							sdp: offer,
 							type: this._connection.type,
@@ -149,7 +150,6 @@ export class Negotiator {
 							label: this._connection.label,
 							serialization: this._connection.options.serialization,
 							reliable: this._connection.options.reliable,
-							dst: this._connection.remote,
 						},
 					});
 				}
@@ -188,11 +188,11 @@ export class Negotiator {
 				logger.log("Sending answer");
 				this._conduit.socket.send({
 					type: MessageType.ANSWER,
+					dst: this._connection.remote,
 					payload: {
 						sdp: answer,
 						type: this._connection.type,
 						connectionId: this._connection.connectionId,
-						dst: this._connection.remote,
 					},
 				});
 			}

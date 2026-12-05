@@ -102,6 +102,8 @@ export class DataConnection
 	 */
 	setPeerConnection(pc: RTCPeerConnection): void {
 		this._peerConnection = pc;
+		// The answering side gets its channel from the remote's createDataChannel.
+		pc.ondatachannel = event => this._setupDataChannel(event.channel);
 	}
 
 	/** Whether the data channel is currently open and ready. */
@@ -294,7 +296,7 @@ export class DataConnection
 		this._bufferSize = 0;
 	}
 
-	/** Handle an incoming signaling message (answer or ICE candidate). */
+	/** Handle an incoming signaling message (offer, answer, or ICE candidate). */
 	handleMessage(message: ServerMessage): void {
 		const payload = message.payload as {
 			sdp?: RTCSessionDescriptionInit;
@@ -302,6 +304,11 @@ export class DataConnection
 		};
 
 		switch (message.type) {
+			case MessageType.OFFER:
+				if (payload?.sdp) {
+					this._negotiator.handleOffer(payload.sdp);
+				}
+				break;
 			case MessageType.ANSWER:
 				if (payload?.sdp) {
 					this._negotiator.handleAnswer(payload.sdp);

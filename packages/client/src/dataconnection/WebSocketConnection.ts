@@ -75,11 +75,11 @@ export class WebSocketConnection extends EventEmitter<WebSocketConnectionEvents>
 
 		this.provider.socket.send({
 			type: MessageType.RELAY_OPEN,
+			dst: this.remote,
 			payload: {
 				connectionId: this.connectionId,
 				label: this.label,
 				metadata: this.metadata,
-				dst: this.remote,
 			},
 		});
 	}
@@ -123,10 +123,10 @@ export class WebSocketConnection extends EventEmitter<WebSocketConnectionEvents>
 		logger.log("Sending relayed data");
 		this.provider.socket.send({
 			type: MessageType.RELAY,
+			dst: this.remote,
 			payload: {
 				connectionId: this.connectionId,
 				data,
-				dst: this.remote,
 			},
 		});
 	}
@@ -142,9 +142,9 @@ export class WebSocketConnection extends EventEmitter<WebSocketConnectionEvents>
 		logger.log("Closing WebSocket connection");
 		this.provider.socket.send({
 			type: MessageType.RELAY_CLOSE,
+			dst: this.remote,
 			payload: {
 				connectionId: this.connectionId,
-				dst: this.remote,
 			},
 		});
 

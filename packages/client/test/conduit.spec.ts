@@ -1,6 +1,12 @@
-import { ConduitErrorType, MessageType, SerializationType, TransportType } from "@conduit/shared";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Conduit, ConduitError, LogLevel, logger, util } from "../src/index.js";
+import {
+	ConduitErrorType,
+	ConnectionType,
+	MessageType,
+	SerializationType,
+	TransportType,
+} from "@conduit/shared";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { Conduit, ConduitError, LogLevel, logger, supports, util } from "../src/index.js";
 
 // Store original globals for restoration after tests
 const originalWebSocket = globalThis.WebSocket;
@@ -258,6 +264,48 @@ describe("Conduit", () => {
 			expect(conduit.connections.size).toBe(1);
 			expect(conduit.connections.has("other-peer")).toBe(true);
 		});
+	});
+
+	describe("incoming data connection", () => {
+		const offer = {
+			type: MessageType.OFFER,
+			src: "remote-peer",
+			payload: {
+				type: ConnectionType.Data,
+				connectionId: "dc_test",
+				sdp: { type: "offer", sdp: "remote-sdp" },
+			},
+		};
+
+		for (const transport of [TransportType.WebRTC, TransportType.Auto]) {
+			it(`answers the offer and adopts the remote data channel (${transport})`, async () => {
+				// `supports` is computed at import, before the RTC mocks exist.
+				const { webRTC, data } = supports;
+				Object.assign(supports, { webRTC: true, data: true });
+				onTestFinished(() => {
+					Object.assign(supports, { webRTC, data });
+				});
+				const conduit = new Conduit("test-conduit", { transport });
+				const send = vi.spyOn(conduit.socket, "send").mockImplementation(() => {});
+				(conduit as unknown as { _handleMessage(m: unknown): void })._handleMessage(offer);
+				await vi.waitFor(() =>
+					expect(send).toHaveBeenCalledWith(
+						expect.objectContaining({ type: MessageType.ANSWER, dst: "remote-peer" })
+					)
+				);
+
+				type Data = { peerConnection: MockRTCPeerConnection; dataChannel: unknown };
+				const incoming = conduit.connections.get("remote-peer")?.[0] as unknown as Data & {
+					activeConnection?: Data;
+				};
+				const connection = incoming.activeConnection ?? incoming;
+				const pc = connection.peerConnection;
+				expect(pc.setRemoteDescription).toHaveBeenCalled();
+				const channel = pc.createDataChannel();
+				pc.ondatachannel?.({ channel } as unknown as RTCDataChannelEvent);
+				expect(connection.dataChannel).toBe(channel);
+			});
+		}
 	});
 
 	describe("rtcConfig", () => {
