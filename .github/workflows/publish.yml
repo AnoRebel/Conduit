@@ -126,13 +126,15 @@ jobs:
 
       # The release commit already carries the version in each jsr.json (scripts/sync-version.ts).
       # JSR authenticates with this workflow's OIDC token (id-token: write): each package is linked to
-      # this repository on jsr.io, and no token is stored. Versions already on JSR are skipped, so a
-      # failed publish can be rerun.
+      # this repository on jsr.io, and no token is stored. Versions already on JSR (per api.jsr.io) are
+      # skipped, so a failed publish can be rerun.
       - name: Publish to JSR
         run: |
           for pkg in shared client server admin; do
             id=$(node -p 'const j = require(process.argv[1]); j.name + "@" + j.version' "$PWD/packages/$pkg/jsr.json")
-            if curl -sf "https://jsr.io/${id%@*}/${id##*@}_meta.json" -o /dev/null; then
+            name=${id%@*}       # @conduit/client
+            scope=${name%%/*}   # @conduit
+            if curl -sf "https://api.jsr.io/scopes/${scope#@}/packages/${name#*/}/versions/${id##*@}" -o /dev/null; then
               echo "$id is already on JSR"
             else
               (cd "packages/$pkg" && bunx jsr@0.14.3 publish --allow-slow-types --allow-dirty)
