@@ -1,0 +1,214 @@
+# Releases the pending changesets (.changeset/*.md). All packages share one version (a `fixed` group), and
+# the largest pending bump sets it.
+#
+# Runs on every push to main, and releases only when changesets are pending: a push without them, such as
+# this workflow's own release commit, finishes after the check. Also started by hand (Actions → Release →
+# Run workflow), which starts as a dry run: it versions, builds and commits without pushing or publishing.
+#
+# 1. version: applies the changesets (versions and changelogs), stamps the version everywhere else
+#    (scripts/sync-version.ts), commits, tags `v<version>` and pushes with the release deploy key.
+# 2. github: a GitHub release with that version's changelog and the build archives.
+# 3. publish: JSR, through OIDC (publish.yml). docker: the images, on ghcr.io (docker.yml).
+# The publish jobs are called from here: a tag or release made with the default GITHUB_TOKEN starts no
+# workflows.
+#
+# Once, before the first release: a deploy key with write access, its private half saved as the `release`
+# environment's RELEASE_DEPLOY_KEY secret. A push with a deploy key gets past main's ruleset, which GitHub
+# Actions' own token can't be exempted from on a user-owned repository. Limit the `release` environment to
+# the main branch.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run (version, build and commit; push and publish nothing)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.4.5"
+  # no git hooks in the release checkout: its commit is the bot's version bump
+  LEFTHOOK: 0
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Pending changesets
+    runs-on: ubuntu-latest
+    outputs:
+      pending: ${{ steps.pending.outputs.pending }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: pending
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if find .changeset -name '*.md' ! -name README.md | grep -q .; then
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            echo "::error::No changesets to release."
+            exit 1
+          else
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            echo "No pending changesets: nothing to release." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  test:
+    name: Test
+    needs: check
+    if: needs.check.outputs.pending == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run build
+      - run: bun run test
+      - run: bun test scripts
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - run: go test ./... -race -count=1
+        working-directory: packages/go-client
+
+  version:
+    name: Version
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.apply.outputs.version }}
+      tag: ${{ steps.apply.outputs.tag }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run licenses
+      - name: Apply changesets
+        id: apply
+        run: |
+          bunx changeset version
+          VERSION=$(node -p "require('./packages/shared/package.json').version")
+          TAG="v$VERSION"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists."
+            exit 1
+          fi
+          # version.json, the root manifest, jsr.json, the runtime VERSION and the CLI's --version
+          bun run scripts/sync-version.ts "$VERSION"
+          bun install --lockfile-only
+          bunx biome format --write .
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - run: bun run build
+      - name: Release notes
+        run: bun run scripts/release-notes.ts "${{ steps.apply.outputs.version }}" > RELEASE_NOTES.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: RELEASE_NOTES.md
+      - name: Commit and tag
+        id: commit
+        env:
+          VERSION: ${{ steps.apply.outputs.version }}
+          TAG: ${{ steps.apply.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A ':!RELEASE_NOTES.md'
+          git commit --no-verify -m "chore(release): $VERSION"
+          git tag -a "$TAG" -m "Release $VERSION"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### $TAG${{ inputs.dry_run && ' (dry run)' || '' }}"
+            git show --stat --format= HEAD
+            echo
+            cat RELEASE_NOTES.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      # a dry run pushes with --dry-run: the deploy key's write access is checked, nothing changes
+      - name: Push
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: git push ${DRY_RUN:+"$DRY_RUN"} --no-verify --follow-tags origin HEAD:main
+
+  github:
+    name: GitHub release
+    needs: version
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+      - name: Archives
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p release-assets
+          for pkg in client server shared admin; do
+            tar -czf "release-assets/conduit-$pkg-$VERSION.tar.gz" -C "packages/$pkg/dist" .
+            (cd "packages/$pkg/dist" && zip -qr "../../../release-assets/conduit-$pkg-$VERSION.zip" .)
+          done
+          tar -czf "release-assets/conduit-go-client-$VERSION.tar.gz" -C packages/go-client .
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          prerelease=""
+          [[ "$VERSION" == *-* ]] && prerelease="--prerelease"
+          gh release create "$TAG" release-assets/* --title "Release $VERSION" --notes-file RELEASE_NOTES.md $prerelease
+
+  publish:
+    name: Publish to JSR
+    needs: version
+    if: ${{ !inputs.dry_run }}
+    uses: ./.github/workflows/publish.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+
+  docker:
+    name: Docker images
+    needs: version
+    if: ${{ !inputs.dry_run }}
+    uses: ./.github/workflows/docker.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: ${{ needs.version.outputs.tag }}

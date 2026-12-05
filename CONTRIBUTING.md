@@ -245,11 +245,13 @@ git commit -m "test(client): add transport fallback integration tests"
    bun run lint && bun run format:check && bun run typecheck && bun run build && bun run test
    ```
 
-5. **Commit** your changes using conventional commits.
+5. **Add a changeset** if users of Conduit should know about the change: `bunx changeset`, pick the bump (patch, minor or major) and describe the change for the changelog. Skip it for changes users won't see, such as CI or tests.
 
-6. **Push** your branch and open a Pull Request against `main`.
+6. **Commit** your changes using conventional commits.
 
-7. **Describe** your changes clearly in the PR description — what changed, why, and how to test it.
+7. **Push** your branch and open a Pull Request against `main`.
+
+8. **Describe** your changes clearly in the PR description — what changed, why, and how to test it.
 
 ### PR Checklist
 
@@ -261,6 +263,7 @@ git commit -m "test(client): add transport fallback integration tests"
 - [ ] Build succeeds (`bun run build`)
 - [ ] Dependency licenses pass (`bun run licenses`) if dependencies changed
 - [ ] Documentation updated if applicable
+- [ ] Changeset added (`bunx changeset`) if users will notice the change
 
 ## CI/CD
 
@@ -271,10 +274,35 @@ Pull requests and pushes to `main` trigger GitHub Actions workflows:
 - **Build** — Full monorepo build
 - **Unit Tests** — All tests with coverage
 
-Releases trigger additional workflows:
-- **NPM Publishing** — Via OIDC trusted publishing (no token secrets needed)
-- **JSR Publishing** — Via OIDC authentication
-- **Docker Images** — Built and pushed for server, server-admin, and admin-ui
+## Releasing
+
+Releases are driven by changesets (`.changeset/*.md`). Every package shares one version (a `fixed` group), so the largest pending bump sets the next version of the JSR packages, the Docker images and the Go client together.
+
+**Automatic:** every push to `main` runs the **Release** workflow. With no pending changesets it stops after the check. With pending changesets it tests, then:
+
+1. applies them (`changeset version`: versions and each package's `CHANGELOG.md`) and stamps the version everywhere else (`scripts/sync-version.ts`);
+2. commits `chore(release): <version>`, tags `v<version>` and pushes with the release deploy key;
+3. creates the GitHub release (notes from the changelogs, plus build archives), publishes to JSR and builds the Docker images.
+
+**Manual:** **Actions → Release → Run workflow**, on `main`. It starts as a dry run, which versions, builds and commits without pushing or publishing; untick **Dry run** to release.
+
+Prereleases use changesets' pre mode: `bunx changeset pre enter beta` (committed), then releases are `x.y.z-beta.N` until `bunx changeset pre exit`.
+
+### Before the first release
+
+Create the `release` environment (**Settings → Environments**), limited to the `main` branch, and a deploy key with write access whose private half is that environment's `RELEASE_DEPLOY_KEY` secret. The release commit is pushed with that key: a push with a deploy key gets past `main`'s ruleset, which GitHub Actions' own token can't be exempted from on a user-owned repository.
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "conduit release" -f release_key
+gh repo deploy-key add release_key.pub --allow-write --title "Release workflow"
+gh api -X PUT repos/AnoRebel/Conduit/environments/release \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/AnoRebel/Conduit/environments/release/deployment-branch-policies -f name=main -f type=branch
+gh secret set RELEASE_DEPLOY_KEY --env release < release_key
+rm release_key release_key.pub
+```
+
+JSR publishing authenticates with the workflow's OIDC token: each package is linked to this repository on jsr.io, and no token is stored.
 
 ## Getting Help
 
