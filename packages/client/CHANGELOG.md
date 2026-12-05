@@ -1,5 +1,12 @@
 # @conduit/client
 
+## 3.2.5
+
+### Patch Changes
+
+- cd40eba: With the default transport, a connection no longer loses the first messages sent after a fallback to the server relay. Each side falls back on its own timer, and the receiver's starts later, so the sender could switch first and send before the receiver had switched. The receiver now follows the sender to the relay as soon as its relay messages arrive. A relayed connection also no longer emits `open` twice.
+- @conduit/shared@3.2.5
+
 ## 3.2.4
 
 ### Patch Changes
