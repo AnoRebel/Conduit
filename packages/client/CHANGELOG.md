@@ -1,5 +1,12 @@
 # @conduit/client
 
+## 3.2.4
+
+### Patch Changes
+
+- db5db41: Sending with the default binary serialization no longer throws `ReferenceError: SharedArrayBuffer is not defined` on pages without cross-origin isolation.
+- @conduit/shared@3.2.4
+
 ## 3.2.3
 
 ### Patch Changes

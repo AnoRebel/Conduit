@@ -1,5 +1,12 @@
 # @conduit/admin
 
+## 3.2.4
+
+### Patch Changes
+
+- @conduit/server@3.2.4
+  - @conduit/shared@3.2.4
+
 ## 3.2.3
 
 ### Patch Changes

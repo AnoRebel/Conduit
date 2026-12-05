@@ -1,5 +1,9 @@
 # @conduit/admin-ui
 
+## 3.2.4
+
+No changes in this release.
+
 ## 3.2.3
 
 ### Patch Changes
