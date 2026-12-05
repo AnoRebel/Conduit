@@ -7,9 +7,10 @@ import {
 } from "@conduit/shared";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
+	type AutoConnection,
 	Conduit,
 	ConduitError,
-	type DataConnection,
+	DataConnection,
 	LogLevel,
 	logger,
 	supports,
@@ -342,6 +343,43 @@ describe("Conduit", () => {
 				expect(connection.dataChannel).toBe(channel);
 			});
 		}
+
+		it("follows the remote to the relay when it falls back first (Auto)", async () => {
+			const { webRTC, data } = supports;
+			Object.assign(supports, { webRTC: true, data: true });
+			onTestFinished(() => {
+				Object.assign(supports, { webRTC, data });
+			});
+			const conduit = new Conduit("test-conduit", { transport: TransportType.Auto });
+			vi.spyOn(conduit.socket, "send").mockImplementation(() => {});
+			const handle = (m: unknown) =>
+				(conduit as unknown as { _handleMessage(m: unknown): void })._handleMessage(m);
+			handle(offer);
+			const incoming = conduit.connections.get("remote-peer")?.[0] as unknown as AutoConnection;
+			await vi.waitFor(() => expect(incoming.activeConnection).toBeInstanceOf(DataConnection));
+			const received: unknown[] = [];
+			let opens = 0;
+			incoming.on("data", d => received.push(d));
+			incoming.on("open", () => opens++);
+
+			// The sender's timer fired first: the server forwards its RELAY_OPEN, then its first frame,
+			// while this side is still waiting on WebRTC.
+			const relay = { src: "remote-peer", dst: "test-conduit" };
+			handle({ ...relay, type: MessageType.RELAY_OPEN, payload: { connectionId: "dc_test" } });
+			handle({
+				...relay,
+				type: MessageType.RELAY,
+				payload: { connectionId: "dc_test", data: "file-offer" },
+			});
+
+			expect(incoming.transport).toBe(TransportType.WebSocket);
+			expect(incoming.open).toBe(true);
+			expect(received).toEqual(["file-offer"]);
+
+			// The server's acknowledgement of our own RELAY_OPEN must not open the connection again.
+			handle({ ...relay, type: MessageType.RELAY_OPEN, payload: { connectionId: "dc_test" } });
+			expect(opens).toBe(1);
+		});
 	});
 
 	describe("rtcConfig", () => {

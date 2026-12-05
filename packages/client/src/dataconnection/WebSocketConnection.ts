@@ -90,6 +90,8 @@ export class WebSocketConnection extends EventEmitter<WebSocketConnectionEvents>
 	handleMessage(message: ServerMessage): void {
 		switch (message.type) {
 			case MessageType.RELAY_OPEN:
+				// Both sides send RELAY_OPEN, so it arrives twice: the remote's, and the server's ack of ours.
+				if (this._open) break;
 				logger.log("WebSocket relay connection opened");
 				this._open = true;
 				this.emit("open");
