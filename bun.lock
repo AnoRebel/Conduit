@@ -30,7 +30,7 @@
     },
     "packages/admin": {
       "name": "@conduit/admin",
-      "version": "3.2.2",
+      "version": "3.2.3",
       "dependencies": {
         "@conduit/shared": "workspace:*",
         "jsonwebtoken": "^9.0.3",
@@ -55,7 +55,7 @@
     },
     "packages/admin-ui": {
       "name": "@conduit/admin-ui",
-      "version": "3.2.2",
+      "version": "3.2.3",
       "dependencies": {
         "@date-fns/tz": "^1.5.0",
         "@internationalized/date": "^3.12.4",
@@ -108,7 +108,7 @@
     },
     "packages/client": {
       "name": "@conduit/client",
-      "version": "3.2.2",
+      "version": "3.2.3",
       "dependencies": {
         "@conduit/shared": "workspace:*",
         "@msgpack/msgpack": "^3.1.3",
@@ -129,7 +129,7 @@
     },
     "packages/server": {
       "name": "@conduit/server",
-      "version": "3.2.2",
+      "version": "3.2.3",
       "bin": {
         "conduit": "./bin/conduit.js",
       },
@@ -164,7 +164,7 @@
     },
     "packages/shared": {
       "name": "@conduit/shared",
-      "version": "3.2.2",
+      "version": "3.2.3",
       "devDependencies": {
         "typescript": "catalog:",
         "vitest": "catalog:",
