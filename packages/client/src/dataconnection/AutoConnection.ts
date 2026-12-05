@@ -257,6 +257,14 @@ export class AutoConnection extends EventEmitter<AutoConnectionEvents> {
 			message.type === MessageType.RELAY_OPEN ||
 			message.type === MessageType.RELAY_CLOSE
 		) {
+			// Each side falls back on its own timer, and the receiver's starts later (when the offer
+			// arrives). If the remote has already switched, follow it now: until our timer fires, its
+			// RELAY_OPEN and first frames would otherwise be dropped. A pending timer means Auto mode
+			// with WebRTC not yet open.
+			if (this._webrtcTimeoutId && message.type !== MessageType.RELAY_CLOSE) {
+				logger.warn("Remote switched to the relay first, following it");
+				this._fallbackToWebSocket();
+			}
 			if (this._activeConnection instanceof WebSocketConnection) {
 				this._activeConnection.handleMessage(message);
 			}
