@@ -1,5 +1,15 @@
 name: Docker
 
+# Builds the four images for linux/amd64 and linux/arm64 and pushes them to ghcr.io.
+#
+# Each platform builds on its own native runner (ubuntu-latest, ubuntu-24.04-arm), pushed by digest; a
+# merge job per image then joins the two digests into one multi-platform image under its tags. No QEMU:
+# emulated arm64 builds stalled in the Nuxt build (all-in-one in 3.2.1, admin-ui in 3.2.3 under Nuxt
+# 4.7's parallel client and server bundling) until the timeout.
+#
+# The source is the tag, and the workflow is the ref it runs from: to publish a release's images again,
+# run this from main with that release's tag.
+
 on:
   # Kept so a release published by a human still builds automatically. A
   # release created with the default GITHUB_TOKEN does NOT fire this -- GitHub
@@ -25,44 +35,58 @@ permissions:
   packages: write
 
 jobs:
-  build-and-push:
-    name: Build and Push Docker Images
+  meta:
+    name: Image tags
     runs-on: ubuntu-latest
-    # A healthy run builds all four multi-arch images in about 15 minutes. The
-    # emulated arm64 builds can stall, and without a limit a stall holds the
-    # runner for GitHub's 6-hour default (the 3.2.1 all-in-one build did).
-    timeout-minutes: 45
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      repo: ${{ steps.meta.outputs.repo }}
     steps:
       - name: Determine tag
-        id: tag
-        run: |
+        id: meta
+        env:
           # `inputs.tag` is set for both workflow_call and workflow_dispatch,
           # and empty for the release event -- so prefer it and fall back to the
           # release tag. Branching on event_name instead would silently produce
           # an empty tag for workflow_call and build the default branch.
-          TAG="${{ inputs.tag }}"
-          if [ -z "$TAG" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          fi
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          TAG="${INPUT_TAG:-$RELEASE_TAG}"
           if [ -z "$TAG" ]; then
             echo "::error::No tag to build: neither inputs.tag nor a release tag was provided."
             exit 1
           fi
-          echo "TAG=$TAG" >> $GITHUB_OUTPUT
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+            echo "repo=ghcr.io/${REPOSITORY,,}"
+          } >> "$GITHUB_OUTPUT"
           echo "🐳 Building tag: $TAG"
 
+  build:
+    name: Build ${{ matrix.image }} (${{ matrix.arch }})
+    needs: meta
+    runs-on: ${{ matrix.runner }}
+    # A healthy build takes a few minutes; without a limit a stalled one holds
+    # the runner for GitHub's 6-hour default.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ server, server-admin, admin-ui, all-in-one ]
+        arch: [ amd64, arm64 ]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.tag.outputs.TAG }}
-
-      - name: Extract version from tag
-        id: version
-        run: |
-          TAG="${{ steps.tag.outputs.TAG }}"
-          echo "VERSION=${TAG#v}" >> $GITHUB_OUTPUT
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+          ref: ${{ needs.meta.outputs.tag }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -74,87 +98,76 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Compute image tags
-        id: tags
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile.${{ matrix.image }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ needs.meta.outputs.repo }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }},ignore-error=true
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          VERSION="${{ steps.version.outputs.VERSION }}"
-          MAJOR="${VERSION%%.*}"
-          MINOR="${VERSION%.*}"
-          REPO="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
-          echo "repo=${REPO}" >> $GITHUB_OUTPUT
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
-          for image in server server-admin admin-ui all-in-one; do
-            TAGS="${REPO}/${image}:${VERSION}"
-            TAGS="${TAGS},${REPO}/${image}:${MINOR}"
-            TAGS="${TAGS},${REPO}/${image}:${MAJOR}"
-            TAGS="${TAGS},${REPO}/${image}:latest"
-            echo "${image//-/_}_tags=${TAGS}" >> $GITHUB_OUTPUT
-          done
-
-      - name: Build and push server
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          context: .
-          file: docker/Dockerfile.server
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.tags.outputs.server_tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Build and push server-admin
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+  merge:
+    name: Publish ${{ matrix.image }}
+    needs: [ meta, build ]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ server, server-admin, admin-ui, all-in-one ]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          context: .
-          file: docker/Dockerfile.server-admin
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.tags.outputs.server_admin_tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.image }}-*
+          merge-multiple: true
 
-      - name: Build and push admin-ui
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          context: .
-          file: docker/Dockerfile.admin-ui
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.tags.outputs.admin_ui_tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push all-in-one
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/Dockerfile.all-in-one
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.tags.outputs.all_in_one_tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
-
-      - name: Create docker summary
+      - name: Create the multi-platform image
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ needs.meta.outputs.repo }}/${{ matrix.image }}
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
-          echo "## Docker Images Published!" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Server" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ steps.tags.outputs.repo }}/server:${{ steps.version.outputs.VERSION }}" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Server with Admin API" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ steps.tags.outputs.repo }}/server-admin:${{ steps.version.outputs.VERSION }}" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Admin UI (standalone)" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ steps.tags.outputs.repo }}/admin-ui:${{ steps.version.outputs.VERSION }}" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### All-in-One (Server + Admin API + Dashboard)" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ steps.tags.outputs.repo }}/all-in-one:${{ steps.version.outputs.VERSION }}" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          sources=()
+          for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          if [ "${#sources[@]}" -ne 2 ]; then
+            echo "::error::Expected 2 platform digests for $IMAGE, found ${#sources[@]}."
+            exit 1
+          fi
+          # X.Y.Z, X.Y, X and latest, as before
+          docker buildx imagetools create \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:${VERSION%%.*}" -t "$IMAGE:latest" \
+            "${sources[@]}"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          {
+            echo "### ${{ matrix.image }}"
+            echo '```'
+            echo "docker pull $IMAGE:$VERSION"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
