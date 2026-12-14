@@ -73,7 +73,7 @@
   },
   "optionalDependencies": {
     "@conduit/admin": "workspace:*",
-    "@inquirer/prompts": "^8.8.1",
+    "@inquirer/prompts": "^9.0.0",
     "ioredis": "^6.1.1",
     "pino-pretty": "^13.2.0"
   },
